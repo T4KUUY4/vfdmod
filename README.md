@@ -28,6 +28,16 @@ English support forum: [https://forum.linuxcnc.org/](https://forum.linuxcnc.org/
 Russian support forum: [http://www.cnc-club.ru/](http://www.cnc-club.ru/forum/viewtopic.php?p=557679)
 
 # History
+Vfdmod 0.3.4:
+- [RampTime]: a ramp time write the VFD rejects is no longer fatal.
+  - 0.3.3 aborted the whole write cycle, so speed and run command were never sent
+    and `is-connected` / `at-speed` stayed FALSE (spindle did not start).
+  - Now the error is counted (`error-count`, `last-error`), pin `ramp.error` goes TRUE,
+    a message is printed once, and speed / run command are written as usual.
+  - A rejected value is not retried every loop, only when `ramp.time` changes or after
+    a communication error.
+  - Invertek E3: register 4 is only used with P-12 = 4.
+
 Vfdmod 0.3.3:
 - Optional [RampTime] group: writes a ramp time register from HAL pin `ramp.time` (seconds).
   - Value <= 0 uses `DefaultSeconds`, clamped to `MinSeconds`..`MaxSeconds`.

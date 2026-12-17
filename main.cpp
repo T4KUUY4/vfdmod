@@ -13,6 +13,9 @@ const char *copyright = "2020 (c) Alexander E. (Khabarovsk, Russia)\n";
 int checkFlag, debugFlag, exitFlag, okCounter, serialDeviceIsOpened;
 // Last ramp time written to the VFD, < 0 forces a (re)write.
 double rampSecondsWritten = -1;
+// Last ramp time the VFD rejected, not retried until the value changes
+// or the connection was lost, < 0 = none.
+double rampSecondsFailed = -1;
 QString exeName;
 hal_main_data_t *hal_mdata;
 hal_user_data_t **hal_udata;
@@ -209,6 +212,10 @@ int write_ramp_time(modbus_t *ctx, main_config_t &mconfig)
     if (seconds == rampSecondsWritten)
         return 0;
 
+    // A value the VFD rejected is not sent again every loop
+    if (seconds == rampSecondsFailed)
+        return 0;
+
     value = int(round(seconds * mconfig.ramp.multiplier / mconfig.ramp.divider));
 
     if (debugFlag)
@@ -225,20 +232,26 @@ int write_ramp_time(modbus_t *ctx, main_config_t &mconfig)
     if (mconfig.ramp.functionCode == MODBUS_FUNC_WRITE_MULTIPLE_HOLDING_REGISTERS)
         result = modbus_write_registers(ctx, mconfig.ramp.address, 1, &value);
 
-    if (result != 1)
-        goto fail;
-    else
-        okCounter++;
+    if (result != 1) {
+        /* Not fatal: speed and run command are still written and the
+           connection state is not touched. E.g. Invertek E3 with P-12 != 4. */
+        *hal_mdata->lastError = errno;
+        (*hal_mdata->errorCount)++;
+        *hal_mdata->rampError = 1;
+        rampSecondsFailed = seconds;
+        fprintf(stderr, "%s: ramp time %.2f s (register value %d) not accepted by the VFD: %s. "
+                "Spindle control continues without it.\n",
+                qPrintable(exeName), seconds, value, modbus_strerror(errno));
+        return -1;
+    }
 
+    okCounter++;
     rampSecondsWritten = seconds;
+    rampSecondsFailed = -1;
+    *hal_mdata->rampError = 0;
     *hal_mdata->rampTimeApplied = seconds;
 
     return 0;
-fail:
-    *hal_mdata->lastError = errno;
-    (*hal_mdata->errorCount)++;
-    okCounter = 0;
-    return -1;
 }
 
 int write_modbus_data(modbus_t *ctx, main_config_t &mconfig)
@@ -248,9 +261,9 @@ int write_modbus_data(modbus_t *ctx, main_config_t &mconfig)
 
     /* Setting ramp time first, so a new ramp applies to a speed change
        arriving in the same loop */
+    /* A failed ramp write does not stop the speed and run command */
     if (mconfig.ramp.enabled)
-        if (write_ramp_time(ctx, mconfig) < 0)
-            return -1;
+        write_ramp_time(ctx, mconfig);
 
     /* Setting command speed */
     hal_float_t speed = abs(*hal_mdata->spindleRpmIn);
@@ -585,9 +598,16 @@ int main(int argc, char *argv[])
                                     HAL_PIN_RAMP_TIME_APPLIED))
             goto fail;
 
+        if (0 != hal_pin_bit_newf(HAL_OUT, &(hal_mdata->rampError), hal_comp_id, "%s.%s.%s",
+                                  qPrintable(mconfig.common.componentName),
+                                  HAL_GROUP_RAMP,
+                                  HAL_PIN_RAMP_ERROR))
+            goto fail;
+
         // 0 = use DefaultSeconds
         *hal_mdata->rampTime        = 0;
         *hal_mdata->rampTimeApplied = 0;
+        *hal_mdata->rampError       = 0;
     }
 
     *hal_mdata->isConnected   = 0;
@@ -745,6 +765,7 @@ int main(int argc, char *argv[])
             *hal_mdata->atSpeed = 0;
             // The VFD may have lost the ramp time (e.g. power cycle), write it again
             rampSecondsWritten = -1;
+            rampSecondsFailed = -1;
             for (int i = 0; i < uconfig.count(); ++i) {
                 switch (uconfig.at(i).pinType) {
                 case HAL_FLOAT:

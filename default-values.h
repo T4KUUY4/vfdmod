@@ -79,6 +79,7 @@
 #define HAL_GROUP_RAMP              "ramp"
 #define HAL_PIN_RAMP_TIME           "time"
 #define HAL_PIN_RAMP_TIME_APPLIED   "time-applied"
+#define HAL_PIN_RAMP_ERROR          "error"
 #define HAL_PIN_AT_SPEED            "at-speed"
 #define HAL_PIN_RPM_IN              "rpm-in"
 #define HAL_PIN_RPM_OUT             "rpm-out"

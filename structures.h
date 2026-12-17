@@ -122,6 +122,7 @@ typedef struct {
     /* Ramp time pins, only created when [RampTime] exists */
     hal_float_t *rampTime;
     hal_float_t *rampTimeApplied;
+    hal_bit_t   *rampError;
 } hal_main_data_t;
 
 /* Three type of data for an each user parameter */
